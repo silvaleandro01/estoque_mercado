@@ -152,28 +152,24 @@ function checkAuth() {
         const setor = (localStorage.getItem('user_setor') || "").toLowerCase().trim();
         const cargo = (localStorage.getItem('user_cargo') || "operacional").toLowerCase().trim();
 
-        // Log para depuração - ajuda a ver por que o menu sumiu
-        console.log(`Verificando acessos - Admin: ${isAdmin}, Setor: ${setor}, Cargo: ${cargo}`);
-
-        const isDiretor = cargo.includes('diretor');
+        const isDiretor = cargo.includes('direto');
         const isGerente = cargo.includes('gerente');
         const inVendas = setor.includes('vendas');
         const inEstoque = setor.includes('estoque');
-        const inGerencia = setor.includes('gerencia');
-        const inRH = setor.includes('rh');
-
+        const inGerencia = setor === 'gerencia' || setor === 'admin';
+        const inRH = setor === 'rh';
         document.querySelectorAll('.sidebar ul li').forEach(li => {
             const acao = li.getAttribute('onclick') || "";
             let visivel = true;
 
             if (acao.includes("'funcionarios'")) {
-                if (!isAdmin && !inRH && !isDiretor) visivel = false;
+                if (!isAdmin && !inRH && !isDiretor && !inGerencia) visivel = false;
             } else if (acao.includes("'estoque'")) {
-                if (!isAdmin && !inEstoque && !isDiretor && !inGerencia) visivel = false;
+                if (!isAdmin && !inEstoque && !isDiretor && !inGerencia && !inRH) visivel = false;
             } else if (acao.includes("'vendas-dia'")) {
-                if (!isAdmin && !isDiretor && !inGerencia && !(isGerente && inVendas)) visivel = false;
+                if (!isAdmin && !isDiretor && !inRH && !(inVendas && cargo.includes('gerente'))) visivel = false;
             } else if (acao.includes("'vendas'")) {
-                if (!isAdmin && !inVendas && !isDiretor && !inGerencia) visivel = false;
+                if (!isAdmin && !inVendas && !inGerencia) visivel = false;
             }
 
             if (visivel) li.classList.remove('hidden');
@@ -523,6 +519,10 @@ async function carregarFuncionarios() {
     const mes = data.getMonth() + 1;
     const ano = data.getFullYear();
 
+    const isAdmin = localStorage.getItem('is_admin') === 'true';
+    const userSetor = (localStorage.getItem('user_setor') || "").toLowerCase().trim();
+    const isRH = userSetor === 'rh' || isAdmin;
+
     const [funcionarios, setores, pontosGerais] = await Promise.all([
         apiFetch('/funcionarios/listar'),
         apiFetch('/setores/listar'),
@@ -542,7 +542,7 @@ async function carregarFuncionarios() {
     let html = `
         <div id="rh-dashboard">
         <h2>Gestão de RH</h2>
-
+        ${isRH ? `
         <div class="card" style="background: #f8f9fa; border-left: 5px solid #2c3e50;">
             <h3>Fechamento de Folha</h3>
             <div class="form-group" style="display:flex; gap:10px; align-items:center;">
@@ -550,7 +550,7 @@ async function carregarFuncionarios() {
                 <input type="number" id="fechar-ano" value="${ano}" class="form-control" style="width: 100px;">
                 <button class="btn-danger" onclick="fecharFolhaMensal()">Encerrar Folha e Gerar Holerites</button>
             </div>
-        </div>
+        </div>` : ''}
 
         <div class="card">
             <h3>Setores Existentes</h3>
@@ -565,28 +565,29 @@ async function carregarFuncionarios() {
                             <td>${s.nome}</td>
                             <td>${s.tipo.charAt(0).toUpperCase() + s.tipo.slice(1)}</td>
                             <td>
-                                ${s.tipo !== 'admin' ? `
+                                ${s.tipo !== 'admin' && isRH ? `
                                     <button class="btn" style="padding: 5px 10px; font-size: 0.8rem; background: #ff9800; color: white;" onclick="prepararEdicaoSetor(${s.id})">Editar</button>
                                     <button class="btn-danger" style="padding: 5px 10px; font-size: 0.8rem;" onclick="removerSetor(${s.id})">Excluir</button>
-                                ` : `<button class="btn-danger" style="padding: 5px 10px; font-size: 0.8rem;" disabled>Admin</button>`}
+                                ` : `<span class="badge">Apenas Leitura</span>`}
                             </td>
                         </tr>
                     `).join('')}
                 </tbody>
             </table>
         </div>
-
+        ${isRH ? `
         <div class="card">
             <h3 id="form-setor-title">Cadastrar Novo Setor</h3>
             <div class="form-group">
-                <input class="form-control" type="text" id="setor-nome-novo" placeholder="Nome do Setor (ex: Recursos Humanos)">
-                <input class="form-control" type="text" id="setor-tipo-novo" placeholder="Tipo (ex: rh, estoque, vendas, gerencia)">
+                <input class="form-control" type="text" id="setor-nome-novo" placeholder="Nome do Setor (ex: Vendas)">
+                <input class="form-control" type="text" id="setor-tipo-novo" placeholder="Tipo (ex: vendas, estoque, rh)">
             </div>
             <div id="setor-btn-container">
                 <button onclick="criarSetor()">Cadastrar Setor</button>
             </div>
-        </div>
+        </div>` : ''}
         
+        ${isRH ? `
         <div class="card">
             <h3 id="form-func-title">Cadastrar Novo Funcionário</h3>
             <div class="form-group">
@@ -609,19 +610,23 @@ async function carregarFuncionarios() {
                 </select>
                 <select class="form-control" id="func-cargo">
                     <option value="operacional">Operacional</option>
-                    <option value="gerente">Gerente de Setor</option>
-                    <option value="diretor">Diretor de Mercado</option>
+                    <option value="gerente de setor">Gerente de Setor</option>
+                    <option value="diretoria">Diretoria</option>
                 </select>
                 <div style="display:flex; align-items:center; gap:5px; padding: 5px;">
                     <input type="checkbox" id="func-admin" style="width: 20px; height: 20px;">
                     <label for="func-admin" style="font-size: 0.9rem;">Privilégios de Administrador</label>
+                </div>
+                <div style="display:flex; align-items:center; gap:5px; padding: 5px;">
+                    <input type="checkbox" id="func-bate-ponto" style="width: 20px; height: 20px;" checked>
+                    <label for="func-bate-ponto" style="font-size: 0.9rem;">Bate Ponto</label>
                 </div>
                 <input class="form-control" type="number" id="func-salario" placeholder="Salário Mensal (R$)">
             </div>
             <div id="func-btn-container">
                 <button class="btn-success" onclick="criarFuncionario()" id="btn-salvar-func">Cadastrar</button>
             </div>
-        </div>
+        </div>` : ''}
 
         <div class="card">
             <h3>Equipe</h3>
@@ -641,14 +646,14 @@ async function carregarFuncionarios() {
                 <td>${f.cargo.charAt(0).toUpperCase() + f.cargo.slice(1)}</td>
                 <td>${f.is_admin ? 'Sim' : 'Não'}</td>
                 <td>
-                    <button class="btn" style="padding: 5px 10px; font-size: 0.8rem; background: #ff9800; color: white;" 
-                        onclick="prepararEdicaoFuncionario(${f.id})">Editar</button>
+                    ${isRH ? `<button class="btn" style="padding: 5px 10px; font-size: 0.8rem; background: #ff9800; color: white;" 
+                        onclick="prepararEdicaoFuncionario(${f.id})">Editar</button>` : ''}
                     <button class="btn" style="padding: 5px 10px; font-size: 0.8rem;" 
                         onclick="verRelatorioPontoIndividual(${f.id}, '${f.nome} ${f.sobrenome}')">Ver Ponto Mensal</button>
                     <button class="btn" style="padding: 5px 10px; font-size: 0.8rem; background: #673ab7; color: white;" 
                         onclick="verHoleriteRH(${f.id}, '${f.nome} ${f.sobrenome}')">Holerite</button>
-                    <button class="btn-success" style="padding: 5px 10px; font-size: 0.8rem;" 
-                        onclick="abrirGerenciamentoSalario(${f.id}, '${f.nome} ${f.sobrenome}')">$ Salário</button>
+                    ${isRH ? `<button class="btn-success" style="padding: 5px 10px; font-size: 0.8rem;" 
+                        onclick="abrirGerenciamentoSalario(${f.id}, '${f.nome} ${f.sobrenome}')">$ Salário</button>` : ''}
                 </td>
             </tr>
         `;
@@ -700,8 +705,8 @@ function prepararEdicaoFuncionario(id) {
     document.getElementById('func-setor').value = f.setor_id;
     document.getElementById('func-cargo').value = f.cargo;
     document.getElementById('func-admin').checked = f.is_admin;
-    
-    // Esconde campo de salário na edição rápida (usa-se o botão $ Salário para isso)
+    document.getElementById('func-bate-ponto').checked = f.bate_ponto;
+
     document.getElementById('func-salario').style.display = 'none';
     
     const btnContainer = document.getElementById('func-btn-container');
@@ -955,6 +960,8 @@ async function criarFuncionario() {
         setor_id: parseInt(setorId),
         cargo: document.getElementById('func-cargo').value,
         is_admin: document.getElementById('func-admin').checked,
+        bate_ponto: document.getElementById('func-bate-ponto').checked,
+        cargo_confianca: document.getElementById('func-cargo').value.includes('direto'),
         valor_mensal: parseFloat(document.getElementById('func-salario').value) || 0
     };
 
@@ -997,6 +1004,10 @@ async function carregarPontos() {
         apiFetch(`/folha/meu-holerite?mes=${mes}&ano=${ano}`, {}, true)
     ]);
     
+    const isAdmin = localStorage.getItem('is_admin') === 'true';
+    const userCargo = (localStorage.getItem('user_cargo') || "").toLowerCase();
+    const isDiretoria = userCargo.includes('direto');
+    const podeBaterPonto = !isDiretoria && !isAdmin;
     const hojeStr = agora.toLocaleDateString();
 
     if (relatorio && relatorio.funcionario) {
@@ -1020,8 +1031,8 @@ async function carregarPontos() {
                 <p>Horas Hoje: ${formatarHorasRelogio(status?.horas_trabalhadas)} | Extras: ${formatarHorasRelogio(status?.horas_extras)}</p>
             </div>
 
-            <button class="btn-success" onclick="baterPonto()" ${status?.saida ? 'disabled' : ''}>
-                ${status?.saida ? 'Expediente Finalizado' : 'Bater Próximo Ponto'}
+            <button class="btn-success" onclick="baterPonto()" ${(status?.saida || !podeBaterPonto) ? 'disabled' : ''}>
+                ${!podeBaterPonto ? 'Ponto não requerido' : (status?.saida ? 'Expediente Finalizado' : 'Bater Próximo Ponto')}
             </button>
         </div>
 
